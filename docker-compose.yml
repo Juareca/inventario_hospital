@@ -1,0 +1,24 @@
+# PostgreSQL para el inventario. Uso: pnpm db:up / pnpm db:down
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: inventario-hospital-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-inventario}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-inventario}
+      POSTGRES_DB: ${POSTGRES_DB:-inventario_hospital}
+      TZ: America/Bogota
+    ports:
+      # 5434 en el equipo -> 5432 dentro del contenedor
+      - "${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - inventario_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  inventario_pgdata:

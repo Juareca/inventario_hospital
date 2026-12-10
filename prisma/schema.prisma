@@ -1,0 +1,77 @@
+// Modelo de datos del inventario tecnológico.
+// Los valores de los enums coinciden con los tipos de lib/types.ts.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TipoEquipo {
+  computadora
+  impresora
+}
+
+enum EstadoEquipo {
+  operativo
+  en_mantenimiento
+  fuera_de_servicio
+  de_baja
+}
+
+enum TipoMantenimiento {
+  preventivo
+  correctivo
+  instalacion
+  actualizacion
+}
+
+model Equipo {
+  /// Identificador usado en las URLs, p. ej. "pc-001" o "imp-003".
+  id               String       @id
+  codigoInventario String       @unique @map("codigo_inventario")
+  tipo             TipoEquipo
+  marca            String
+  modelo           String
+  numeroSerie      String       @unique @map("numero_serie")
+  area             String
+  ubicacion        String
+  responsable      String
+  estado           EstadoEquipo @default(operativo)
+  fechaAdquisicion DateTime     @map("fecha_adquisicion") @db.Date
+  garantiaHasta    DateTime?    @map("garantia_hasta") @db.Date
+  notas            String?
+  /// Especificaciones técnicas según el tipo (SpecsComputadora | SpecsImpresora).
+  specs            Json
+  creadoEn         DateTime     @default(now()) @map("creado_en")
+  actualizadoEn    DateTime     @updatedAt @map("actualizado_en")
+
+  mantenimientos Mantenimiento[]
+
+  @@index([tipo])
+  @@index([estado])
+  @@index([area])
+  @@map("equipos")
+}
+
+model Mantenimiento {
+  id               String            @id @default(cuid())
+  equipoId         String            @map("equipo_id")
+  equipo           Equipo            @relation(fields: [equipoId], references: [id], onDelete: Restrict)
+  fecha            DateTime          @db.Date
+  tipo             TipoMantenimiento
+  descripcion      String
+  tecnico          String
+  /// Costo en pesos colombianos (COP), sin decimales.
+  costo            Int?
+  estadoResultante EstadoEquipo      @map("estado_resultante")
+  proximaFecha     DateTime?         @map("proxima_fecha") @db.Date
+  creadoEn         DateTime          @default(now()) @map("creado_en")
+
+  @@index([equipoId, fecha])
+  @@index([fecha])
+  @@map("mantenimientos")
+}
