@@ -5,7 +5,14 @@ import { hoyISO, obtenerEquipo } from "@/lib/store";
 import { formatoFecha, formatoMoneda } from "@/lib/format";
 import type { Equipo } from "@/lib/types";
 import { FormMantenimiento } from "@/components/FormMantenimiento";
-import { Esqueleto, EstadoBadge, IconoEquipo, Tarjeta, TipoMantenimientoBadge } from "@/components/ui";
+import {
+  Esqueleto,
+  EstadoBadge,
+  IconoEquipo,
+  Tarjeta,
+  TipoMantenimientoBadge,
+  claseBotonSecundario,
+} from "@/components/ui";
 
 export default function EquipoPage({ params }: PageProps<"/equipos/[id]">) {
   return (
@@ -45,7 +52,12 @@ async function Detalle({ params }: { params: PageProps<"/equipos/[id]">["params"
             {equipo.area} — {equipo.ubicacion}
           </p>
         </div>
-        <EstadoBadge estado={equipo.estado} />
+        <div className="flex items-center gap-3">
+          <EstadoBadge estado={equipo.estado} />
+          <Link href={`/equipos/${equipo.id}/editar`} className={claseBotonSecundario}>
+            Editar equipo
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -108,6 +120,13 @@ async function Detalle({ params }: { params: PageProps<"/equipos/[id]">["params"
                       <TipoMantenimientoBadge tipo={m.tipo} />
                       <span className="text-xs text-slate-400">→</span>
                       <EstadoBadge estado={m.estadoResultante} />
+                      <Link
+                        href={`/mantenimientos/${m.id}/editar`}
+                        className="ml-auto text-xs font-medium text-teal-700 hover:underline"
+                        aria-label={`Editar mantenimiento del ${formatoFecha(m.fecha)}`}
+                      >
+                        Editar
+                      </Link>
                     </div>
                     <p className="mt-1.5 break-words text-sm text-slate-700">{m.descripcion}</p>
                     <p className="mt-1 text-xs text-slate-500">

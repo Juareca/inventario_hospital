@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   NumeroSerieDuplicadoError,
+  actualizarEquipo,
+  actualizarMantenimiento,
   crearEquipo,
   existeNumeroSerie,
   registrarMantenimiento,
@@ -12,7 +14,9 @@ import {
   AREAS,
   ESTADOS,
   TIPOS_MANTENIMIENTO,
+  type Equipo,
   type EstadoEquipo,
+  type Mantenimiento,
   type SpecsComputadora,
   type SpecsImpresora,
   type TipoMantenimiento,
@@ -38,11 +42,23 @@ function errorBaseDatos(error: unknown): EstadoFormulario {
 
 const texto = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const fechaValida = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
+const revisar = (errores: Record<string, string>): EstadoFormulario => ({
+  errores,
+  mensaje: "Revisa los campos marcados.",
+});
 
-export async function crearEquipoAction(
-  _prev: EstadoFormulario,
+// --- Equipos --------------------------------------------------------------
+
+type DatosEquipo = Omit<Equipo, "id" | "codigoInventario">;
+
+/**
+ * Valida el formulario de equipo. `idActual` se pasa al editar, para que el
+ * número de serie del propio equipo no cuente como duplicado.
+ */
+async function validarEquipo(
   fd: FormData,
-): Promise<EstadoFormulario> {
+  idActual?: string,
+): Promise<{ datos: DatosEquipo } | { errores: Record<string, string> }> {
   const errores: Record<string, string> = {};
   const requerido = (k: string, etiqueta: string) => {
     const v = texto(fd, k);
@@ -69,7 +85,7 @@ export async function crearEquipoAction(
   if (!Object.hasOwn(ESTADOS, estado)) errores.estado = "Estado inválido.";
   if (fechaAdquisicion && !fechaValida(fechaAdquisicion)) errores.fechaAdquisicion = "Fecha inválida.";
   if (garantiaHasta && !fechaValida(garantiaHasta)) errores.garantiaHasta = "Fecha inválida.";
-  if (numeroSerie && (await existeNumeroSerie(numeroSerie).catch(() => false)))
+  if (numeroSerie && (await existeNumeroSerie(numeroSerie, idActual).catch(() => false)))
     errores.numeroSerie = "Ya existe un equipo con este número de serie.";
   if (direccionIP && !/^(\d{1,3}\.){3}\d{1,3}$/.test(direccionIP))
     errores.direccionIP = "IP inválida (ej. 10.10.1.20).";
@@ -91,13 +107,10 @@ export async function crearEquipoAction(
     specs = { tipo, tecnologia, conexion, consumible, color: fd.get("color") === "on", direccionIP };
   }
 
-  if (Object.keys(errores).length > 0 || !specs) {
-    return { errores, mensaje: "Revisa los campos marcados." };
-  }
+  if (Object.keys(errores).length > 0 || !specs) return { errores };
 
-  let equipo;
-  try {
-    equipo = await crearEquipo({
+  return {
+    datos: {
       tipo: specs.tipo,
       marca,
       modelo,
@@ -110,11 +123,22 @@ export async function crearEquipoAction(
       garantiaHasta,
       notas,
       specs,
-    });
+    },
+  };
+}
+
+export async function crearEquipoAction(
+  _prev: EstadoFormulario,
+  fd: FormData,
+): Promise<EstadoFormulario> {
+  const r = await validarEquipo(fd);
+  if ("errores" in r) return revisar(r.errores);
+
+  let equipo;
+  try {
+    equipo = await crearEquipo(r.datos);
   } catch (error) {
-    if (error instanceof NumeroSerieDuplicadoError) {
-      return { errores: { numeroSerie: error.message }, mensaje: "Revisa los campos marcados." };
-    }
+    if (error instanceof NumeroSerieDuplicadoError) return revisar({ numeroSerie: error.message });
     return errorBaseDatos(error);
   }
 
@@ -123,12 +147,36 @@ export async function crearEquipoAction(
   redirect(`/equipos/${equipo.id}`);
 }
 
-export async function registrarMantenimientoAction(
+export async function editarEquipoAction(
   _prev: EstadoFormulario,
   fd: FormData,
 ): Promise<EstadoFormulario> {
+  const id = texto(fd, "id");
+  const r = await validarEquipo(fd, id);
+  if ("errores" in r) return revisar(r.errores);
+
+  let equipo;
+  try {
+    // El tipo no se actualiza: actualizarEquipo solo lo usa para comprobar las especificaciones.
+    equipo = await actualizarEquipo(id, r.datos);
+  } catch (error) {
+    if (error instanceof NumeroSerieDuplicadoError) return revisar({ numeroSerie: error.message });
+    return errorBaseDatos(error);
+  }
+  if (!equipo) return { mensaje: "El equipo no existe o su tipo no coincide." };
+
+  revalidatePath("/", "layout");
+  redirect(`/equipos/${equipo.id}`);
+}
+
+// --- Mantenimientos -------------------------------------------------------
+
+type DatosMantenimiento = Omit<Mantenimiento, "id" | "equipoId">;
+
+function validarMantenimiento(
+  fd: FormData,
+): { datos: DatosMantenimiento } | { errores: Record<string, string> } {
   const errores: Record<string, string> = {};
-  const equipoId = texto(fd, "equipoId");
   const fecha = texto(fd, "fecha");
   const tipo = texto(fd, "tipo") as TipoMantenimiento;
   const descripcion = texto(fd, "descripcion");
@@ -151,22 +199,20 @@ export async function registrarMantenimientoAction(
       errores.proximaFecha = "Debe ser posterior a la fecha del mantenimiento.";
   }
 
-  if (Object.keys(errores).length > 0) {
-    return { errores, mensaje: "Revisa los campos marcados." };
-  }
+  if (Object.keys(errores).length > 0) return { errores };
+  return { datos: { fecha, tipo, descripcion, tecnico, costo, estadoResultante, proximaFecha } };
+}
+
+export async function registrarMantenimientoAction(
+  _prev: EstadoFormulario,
+  fd: FormData,
+): Promise<EstadoFormulario> {
+  const r = validarMantenimiento(fd);
+  if ("errores" in r) return revisar(r.errores);
 
   let creado;
   try {
-    creado = await registrarMantenimiento({
-      equipoId,
-      fecha,
-      tipo,
-      descripcion,
-      tecnico,
-      costo,
-      estadoResultante,
-      proximaFecha,
-    });
+    creado = await registrarMantenimiento({ equipoId: texto(fd, "equipoId"), ...r.datos });
   } catch (error) {
     return errorBaseDatos(error);
   }
@@ -174,4 +220,23 @@ export async function registrarMantenimientoAction(
 
   revalidatePath("/", "layout");
   return { ok: true, mensaje: "Mantenimiento registrado." };
+}
+
+export async function editarMantenimientoAction(
+  _prev: EstadoFormulario,
+  fd: FormData,
+): Promise<EstadoFormulario> {
+  const r = validarMantenimiento(fd);
+  if ("errores" in r) return revisar(r.errores);
+
+  let actualizado;
+  try {
+    actualizado = await actualizarMantenimiento(texto(fd, "id"), r.datos);
+  } catch (error) {
+    return errorBaseDatos(error);
+  }
+  if (!actualizado) return { mensaje: "El mantenimiento no existe." };
+
+  revalidatePath("/", "layout");
+  redirect(`/equipos/${actualizado.equipoId}`);
 }

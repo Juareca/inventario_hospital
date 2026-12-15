@@ -58,9 +58,14 @@ async function Historial() {
               <span className="shrink-0 font-mono text-xs font-normal text-slate-500">{m.equipo.codigoInventario}</span>
             </Link>
             <p className="mt-1 text-sm text-slate-600">{m.descripcion}</p>
-            <p className="mt-1 text-xs text-slate-500">
-              {m.tecnico}
-              {m.costo != null && ` · ${formatoMoneda(m.costo)}`}
+            <p className="mt-1 flex gap-2 text-xs text-slate-500">
+              <span>
+                {m.tecnico}
+                {m.costo != null && ` · ${formatoMoneda(m.costo)}`}
+              </span>
+              <Link href={`/mantenimientos/${m.id}/editar`} className="ml-auto font-medium text-teal-700 hover:underline">
+                Editar
+              </Link>
             </p>
           </li>
         ))}
@@ -78,6 +83,9 @@ async function Historial() {
             <th className="px-4 py-2.5 font-medium">Técnico</th>
             <th className="px-4 py-2.5 text-right font-medium">Costo</th>
             <th className="px-4 py-2.5 font-medium">Resultado</th>
+            <th className="px-4 py-2.5">
+              <span className="sr-only">Acciones</span>
+            </th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -103,6 +111,11 @@ async function Historial() {
               <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">{formatoMoneda(m.costo)}</td>
               <td className="px-4 py-3">
                 <EstadoBadge estado={m.estadoResultante} />
+              </td>
+              <td className="px-4 py-3 text-right">
+                <Link href={`/mantenimientos/${m.id}/editar`} className="text-xs font-medium text-teal-700 hover:underline">
+                  Editar
+                </Link>
               </td>
             </tr>
           ))}

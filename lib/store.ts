@@ -183,6 +183,17 @@ export async function obtenerResumen() {
   };
 }
 
+export async function obtenerMantenimiento(id: string) {
+  await io();
+  const fila = await prisma.mantenimiento.findUnique({
+    where: { id },
+    include: { equipo: true },
+  });
+  if (!fila) return null;
+  const { equipo, ...m } = fila;
+  return { ...aMantenimiento(m), equipo: aEquipo(equipo) };
+}
+
 // --- Escrituras -----------------------------------------------------------
 
 /** Se lanza cuando otro equipo ya tiene ese número de serie. */
@@ -235,9 +246,16 @@ export async function crearEquipo(
   throw new Error("No se pudo asignar un código de inventario. Intenta de nuevo.");
 }
 
-export async function existeNumeroSerie(numeroSerie: string): Promise<boolean> {
+/** `excluirId`: al editar, el propio equipo no cuenta como duplicado. */
+export async function existeNumeroSerie(
+  numeroSerie: string,
+  excluirId?: string,
+): Promise<boolean> {
   const fila = await prisma.equipo.findFirst({
-    where: { numeroSerie: { equals: numeroSerie.trim(), mode: "insensitive" } },
+    where: {
+      numeroSerie: { equals: numeroSerie.trim(), mode: "insensitive" },
+      ...(excluirId ? { id: { not: excluirId } } : {}),
+    },
     select: { id: true },
   });
   return fila !== null;
@@ -275,6 +293,86 @@ export async function registrarMantenimiento(
       await tx.equipo.update({
         where: { id: data.equipoId },
         data: { estado: data.estadoResultante },
+      });
+    }
+    return aMantenimiento(fila);
+  });
+}
+
+/**
+ * Actualiza los datos de un equipo. El id, el código de inventario y el tipo no
+ * cambian (el código depende del tipo). Devuelve null si el equipo no existe o
+ * si las especificaciones no corresponden a su tipo.
+ */
+export async function actualizarEquipo(
+  id: string,
+  data: Omit<Equipo, "id" | "codigoInventario" | "tipo">,
+): Promise<Equipo | null> {
+  const actual = await prisma.equipo.findUnique({ where: { id }, select: { tipo: true } });
+  if (!actual || actual.tipo !== data.specs.tipo) return null;
+  try {
+    const fila = await prisma.equipo.update({
+      where: { id },
+      data: {
+        marca: data.marca,
+        modelo: data.modelo,
+        numeroSerie: data.numeroSerie,
+        area: data.area,
+        ubicacion: data.ubicacion,
+        responsable: data.responsable,
+        estado: data.estado,
+        fechaAdquisicion: aFecha(data.fechaAdquisicion),
+        garantiaHasta: aFechaOpcional(data.garantiaHasta),
+        notas: data.notas ?? null,
+        specs: { ...data.specs },
+      },
+    });
+    return aEquipo(fila);
+  } catch (error) {
+    if (esViolacionUnica(error)) throw new NumeroSerieDuplicadoError();
+    throw error;
+  }
+}
+
+/**
+ * Corrige un mantenimiento ya registrado (el equipo al que pertenece no cambia).
+ * Si era o pasa a ser el más reciente del equipo, el estado del equipo se
+ * recalcula con el resultado del mantenimiento más reciente, igual que al registrar.
+ */
+export async function actualizarMantenimiento(
+  id: string,
+  data: Omit<Mantenimiento, "id" | "equipoId">,
+): Promise<Mantenimiento | null> {
+  return prisma.$transaction(async (tx) => {
+    const actual = await tx.mantenimiento.findUnique({ where: { id } });
+    if (!actual) return null;
+
+    const masReciente = () =>
+      tx.mantenimiento.findFirst({
+        where: { equipoId: actual.equipoId },
+        orderBy: ordenHistorial,
+        select: { id: true, estadoResultante: true },
+      });
+    const eraElMasReciente = (await masReciente())?.id === id;
+
+    const fila = await tx.mantenimiento.update({
+      where: { id },
+      data: {
+        fecha: aFecha(data.fecha),
+        tipo: data.tipo,
+        descripcion: data.descripcion,
+        tecnico: data.tecnico,
+        costo: data.costo ?? null,
+        estadoResultante: data.estadoResultante,
+        proximaFecha: aFechaOpcional(data.proximaFecha),
+      },
+    });
+
+    const ultimo = await masReciente();
+    if (ultimo && (eraElMasReciente || ultimo.id === id)) {
+      await tx.equipo.update({
+        where: { id: actual.equipoId },
+        data: { estado: ultimo.estadoResultante },
       });
     }
     return aMantenimiento(fila);
